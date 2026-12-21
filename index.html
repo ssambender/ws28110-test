@@ -1,190 +1,132 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SP110E Strip Controller</title>
-<style>
-:root{--bg:#e8ebf0;--panel:#f6f7f9;--ink:#12161f;--mute:#5d6676;--line:#c9cfda;--acc:#2f4bff;--ok:#12805c;--bad:#b3261e;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1218;--panel:#181c25;--ink:#e8ebf2;--mute:#8e97a8;--line:#2c3342;--acc:#7b8dff;--ok:#4cd6a0;--bad:#ff8a80;color-scheme:dark}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;padding:20px 16px 48px}
-main{max-width:720px;margin:0 auto;display:grid;gap:14px}
-h1{font-size:22px;margin:0;letter-spacing:-.01em}
-h2{font-size:15px;margin:0 0 12px}
-.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.sub{color:var(--mute);font-size:13px}
-section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
-button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:6px;padding:8px 14px;cursor:pointer}
-button:hover{border-color:var(--acc)}
-button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
-button:disabled,input:disabled{opacity:.45;cursor:not-allowed}
-#status{font-size:13px;color:var(--mute)}
-#status.on{color:var(--ok)}
-#strip{display:flex;gap:4px;padding:14px;border-radius:8px;background:#05060a;overflow:hidden}
-#strip i{flex:1;aspect-ratio:1;border-radius:50%;background:var(--c,#fff);opacity:var(--o,1);box-shadow:0 0 10px var(--c,#fff)}
-.row{display:flex;align-items:center;gap:12px;margin:10px 0}
-.row label{width:64px;font-size:13px;color:var(--mute)}
-.row output{width:40px;text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
-input[type=range]{flex:1;accent-color:var(--acc)}
-input[type=color]{width:64px;height:44px;border:1px solid var(--line);border-radius:6px;padding:2px;background:transparent}
-input[type=text]{font:13px ui-monospace,Consolas,monospace;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
-.picker{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-.sw{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.sw button{width:30px;height:30px;padding:0;border-radius:50%}
-#modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px;max-height:210px;overflow:auto;padding:2px}
-#modes button{padding:6px 0;font-size:13px;font-variant-numeric:tabular-nums}
-#modes button.sel{background:var(--acc);border-color:var(--acc);color:#fff}
-.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-#log{font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--mute);height:110px;overflow:auto;background:var(--bg);border-radius:6px;padding:8px;margin-top:10px;white-space:pre-wrap}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SP110E BLE Minimal Test</title>
+  <style>
+    body { font-family: monospace; margin: 16px; background: #111; color: #eee; }
+    button { padding: 10px 14px; font-size: 15px; margin-right: 8px; margin-bottom: 10px; }
+    #console {
+      border: 1px solid #444;
+      background: #000;
+      padding: 12px;
+      min-height: 240px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 13px;
+    }
+  </style>
 </head>
 <body>
-<main>
-  <div class="top">
-    <div>
-      <h1>SP110E strip controller</h1>
-      <div id="status">Not connected</div>
-    </div>
-    <button id="connect" class="primary">Connect to controller</button>
-  </div>
+  <button id="scanBtn">Scan & Connect SP110E</button>
+  <button id="cfgBtn" disabled>Send Config (300, WS2811, GRB)</button>
+  <div id="console">Ready. Tap "Scan & Connect SP110E".\n</div>
 
-  <div id="strip" aria-hidden="true"></div>
+  <script>
+    const SERVICE_UUID = 0xffe0;
+    const CHAR_UUID = 0xffe1;
 
-  <section>
-    <h2>Power and brightness</h2>
-    <div class="btns">
-      <button id="on" disabled>Turn on</button>
-      <button id="off" disabled>Turn off</button>
-    </div>
-    <div class="row"><label for="bri">Brightness</label><input id="bri" type="range" min="0" max="255" value="255" disabled><output id="briOut">255</output></div>
-  </section>
+    // Common SP110E reverse-engineered config bytes (verify on your exact clone):
+    // [0x3c, countHigh, countLow, colorOrder, icType, 0x00, 0x00, 0x83]
+    // WS2811 is typically IC index 0x0d; GRB is commonly 0x01 or 0x02 depending on revision.
+    const PIXEL_COUNT = 300;
+    const IC_TYPE_WS2811 = 0x0d;
+    const COLOR_ORDER_GRB = 0x01;
 
-  <section>
-    <h2>Custom color</h2>
-    <div class="picker">
-      <input id="picker" type="color" value="#ff4a1c" aria-label="Pick a color" disabled>
-      <input id="hex" type="text" value="#ff4a1c" size="9" maxlength="7" aria-label="Hex color" disabled>
-      <button id="applyColor" disabled>Set static color</button>
-    </div>
-    <div class="row"><label for="r">Red</label><input id="r" type="range" min="0" max="255" value="255" disabled><output id="rO">255</output></div>
-    <div class="row"><label for="g">Green</label><input id="g" type="range" min="0" max="255" value="74" disabled><output id="gO">74</output></div>
-    <div class="row"><label for="b">Blue</label><input id="b" type="range" min="0" max="255" value="28" disabled><output id="bO">28</output></div>
-    <div class="sw" id="swatches"></div>
-  </section>
+    const consoleEl = document.getElementById("console");
+    const scanBtn = document.getElementById("scanBtn");
+    const cfgBtn = document.getElementById("cfgBtn");
 
-  <section>
-    <h2>Built-in presets</h2>
-    <div class="row" style="margin-top:0"><label for="spd">Speed</label><input id="spd" type="range" min="0" max="255" value="128" disabled><output id="spdO">128</output></div>
-    <div class="btns" style="margin-bottom:10px">
-      <button id="prev" disabled>Previous</button>
-      <button id="next" disabled>Next</button>
-      <span class="sub" id="modeName">No preset selected</span>
-    </div>
-    <div id="modes"></div>
-    <p class="sub" style="margin:10px 0 0">The controller has 180 presets. Their names differ by firmware, so try them and note your favorites. Setting a color switches back to static.</p>
-  </section>
+    let writeChar = null;
 
-  <section>
-    <h2>Raw command</h2>
-    <div class="btns">
-      <input id="raw" type="text" size="14" placeholder="fa 0e c7 aa" aria-label="Raw bytes in hex" disabled>
-      <button id="sendRaw" disabled>Send</button>
-    </div>
-    <div id="log"></div>
-  </section>
-</main>
+    function log(msg) {
+      const time = new Date().toLocaleTimeString();
+      consoleEl.textContent += `[${time}] ${msg}\n`;
+      consoleEl.scrollTop = consoleEl.scrollHeight;
+    }
 
-<script>
-const SERVICE = 0xffe0, TX = 0xffe1, RX = 0xffe2;
-const $ = id => document.getElementById(id);
-const ctl = ["on","off","bri","picker","hex","applyColor","r","g","b","spd","prev","next","raw","sendRaw"];
-let device, tx, queue = Promise.resolve(), state = {r:255,g:74,b:28,bri:255,power:true,mode:0};
+    function buildConfigPacket(count, colorOrder, icType) {
+      const hi = (count >> 8) & 0xff;
+      const lo = count & 0xff;
+      return new Uint8Array([0x3c, hi, lo, colorOrder, icType, 0x00, 0x00, 0x83]);
+    }
 
-function log(m){ const l=$("log"); l.textContent += m+"\n"; l.scrollTop=l.scrollHeight; }
-function setUI(connected){ ctl.forEach(i=>$(i).disabled=!connected); document.querySelectorAll("#modes button,#swatches button").forEach(b=>b.disabled=!connected); $("connect").textContent = connected?"Disconnect":"Connect to controller"; }
+    async function sendConfig() {
+      if (!writeChar) {
+        log("ERROR: No characteristic connected.");
+        return;
+      }
+      const pkt = buildConfigPacket(PIXEL_COUNT, COLOR_ORDER_GRB, IC_TYPE_WS2811);
+      log(`Sending config packet (pixels=${PIXEL_COUNT}, IC=WS2811, order=GRB): [${Array.from(pkt).map(b => "0x" + b.toString(16).padStart(2, "0")).join(", ")}]`);
+      try {
+        if (typeof writeChar.writeValueWithoutResponse === "function") {
+          await writeChar.writeValueWithoutResponse(pkt);
+          log("writeValueWithoutResponse succeeded.");
+        } else {
+          await writeChar.writeValue(pkt);
+          log("writeValue succeeded.");
+        }
+      } catch (err) {
+        log(`WRITE ERROR: ${err.message || err}`);
+      }
+    }
 
-// Writes are queued so bursts from sliders never overlap.
-function send(bytes){
-  if(!tx) return;
-  const data = new Uint8Array(bytes);
-  queue = queue.then(()=> tx.writeValueWithoutResponse ? tx.writeValueWithoutResponse(data) : tx.writeValue(data))
-               .catch(e=>log("Write failed: "+e.message));
-  log("→ "+bytes.map(b=>b.toString(16).padStart(2,"0")).join(" "));
-}
-function throttle(fn, ms){ let t=0, pend=null; return (...a)=>{ const n=Date.now(); if(n-t>=ms){t=n;fn(...a);} else { clearTimeout(pend); pend=setTimeout(()=>{t=Date.now();fn(...a)}, ms-(n-t)); } }; }
+    scanBtn.addEventListener("click", async () => {
+      writeChar = null;
+      cfgBtn.disabled = true;
 
-const sendColor = throttle(()=>{ send([state.r,state.g,state.b,0x1e]); state.mode=0; markMode(); }, 70);
-const sendBri   = throttle(v=>send([v,0xed,0x29,0x2a]), 70);
-const sendSpeed = throttle(v=>send([v,0x10,0x34,0x03]), 70);
+      if (!navigator.bluetooth) {
+        log("ERROR: navigator.bluetooth is undefined in this browser/context.");
+        return;
+      }
 
-function render(){
-  const c=`rgb(${state.r},${state.g},${state.b})`, strip=$("strip");
-  strip.style.setProperty("--c", state.power?c:"#222");
-  strip.style.setProperty("--o", state.power?(0.25+0.75*state.bri/255):0.4);
-}
-function setRGB(r,g,b,push=true){
-  Object.assign(state,{r,g,b});
-  ["r","g","b"].forEach((k,i)=>{ $(k).value=[r,g,b][i]; $(k+"O").textContent=[r,g,b][i]; });
-  const hex="#"+[r,g,b].map(v=>v.toString(16).padStart(2,"0")).join("");
-  $("picker").value=hex; $("hex").value=hex; render(); if(push) sendColor();
-}
-function markMode(){
-  document.querySelectorAll("#modes button").forEach(b=>b.classList.toggle("sel", +b.dataset.m===state.mode));
-  $("modeName").textContent = state.mode? "Preset "+state.mode+" of 180" : "Static color";
-}
-function setMode(m){ state.mode=Math.min(180,Math.max(1,m)); send([state.mode,0x09,0xfa,0x2c]); markMode(); }
+      try {
+        log("Requesting BLE device (acceptAllDevices: true)...");
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: [SERVICE_UUID, "0000ffe0-0000-1000-8000-00805f9b34fb"]
+        });
 
-// Build UI
-for(let i=1;i<=180;i++){ const b=document.createElement("button"); b.textContent=i; b.dataset.m=i; b.disabled=true; b.onclick=()=>setMode(i); $("modes").appendChild(b); }
-for(let i=0;i<30;i++) $("strip").appendChild(document.createElement("i"));
-["#ff0000","#ff4a1c","#ffb000","#ffe9a8","#00ff55","#00e5ff","#2f4bff","#9b30ff","#ff2fa0","#ffffff"].forEach(h=>{
-  const b=document.createElement("button"); b.style.background=h; b.title=h; b.disabled=true; b.setAttribute("aria-label","Color "+h);
-  b.onclick=()=>setRGB(parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16));
-  $("swatches").appendChild(b);
-});
-render();
+        log(`Selected device: name="${device.name || "(unnamed)"}", id="${device.id}"`);
+        device.addEventListener("gattserverdisconnected", () => {
+          log("EVENT: GATT server disconnected.");
+          cfgBtn.disabled = true;
+        });
 
-// Events
-["r","g","b"].forEach(k=>$(k).oninput=()=>setRGB(+$("r").value,+$("g").value,+$("b").value));
-$("picker").oninput=e=>{ const h=e.target.value; setRGB(parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)); };
-$("hex").onchange=e=>{ const m=/^#?([0-9a-f]{6})$/i.exec(e.target.value.trim()); if(m){const h=m[1]; setRGB(parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16));} else log("Enter a color like #ff8800"); };
-$("applyColor").onclick=()=>{ send([state.r,state.g,state.b,0x1e]); state.mode=0; markMode(); };
-$("bri").oninput=e=>{ state.bri=+e.target.value; $("briOut").textContent=state.bri; render(); sendBri(state.bri); };
-$("spd").oninput=e=>{ $("spdO").textContent=e.target.value; sendSpeed(+e.target.value); };
-$("on").onclick=()=>{ send([0xfa,0x0e,0xc7,0xaa]); state.power=true; render(); };
-$("off").onclick=()=>{ send([0xb0,0x4f,0xc2,0xab]); state.power=false; render(); };
-$("prev").onclick=()=>setMode((state.mode||1)-1||180);
-$("next").onclick=()=>setMode(state.mode>=180?1:(state.mode||0)+1);
-$("sendRaw").onclick=()=>{
-  const parts=$("raw").value.trim().split(/[\s,]+/).filter(Boolean);
-  const bytes=parts.map(p=>parseInt(p.replace(/^0x/i,""),16));
-  if(!bytes.length||bytes.some(b=>isNaN(b)||b<0||b>255)) return log("Enter hex bytes like: fa 0e c7 aa");
-  send(bytes);
-};
+        log("Connecting to GATT server...");
+        const server = await device.gatt.connect();
+        log(`GATT connected: ${server.connected}`);
 
-async function connect(){
-  if(!navigator.bluetooth){ $("status").textContent="Web Bluetooth isn't available. Use Chrome or Edge on desktop or Android, from https or a local file."; return; }
-  try{
-    $("status").textContent="Choose your controller in the browser prompt…";
-    device = await navigator.bluetooth.requestDevice({acceptAllDevices:true, optionalServices:[SERVICE]});
-    device.addEventListener("gattserverdisconnected", onDisconnect);
-    $("status").textContent="Connecting…";
-    const server = await device.gatt.connect();
-    const svc = await server.getPrimaryService(SERVICE);
-    tx = await svc.getCharacteristic(TX);
-    // The SP110E drops the link unless it gets this handshake right after connecting.
-    try{ const rx = await svc.getCharacteristic(RX); await rx.startNotifications(); }catch(e){ log("Notify setup skipped: "+e.message); }
-    send([0x01,0xb7,0xe3,0xd5]);
-    $("status").textContent="Connected to "+(device.name||"controller"); $("status").className="on";
-    setUI(true); markMode();
-    send([state.r,state.g,state.b,0x1e]); send([state.bri,0xed,0x29,0x2a]);
-  }catch(e){ $("status").textContent="Couldn't connect: "+e.message; $("status").className=""; log(e.message); }
-}
-function onDisconnect(){ tx=null; setUI(false); $("status").textContent="Disconnected"; $("status").className=""; }
-$("connect").onclick=()=>{ if(device&&device.gatt.connected) device.gatt.disconnect(); else connect(); };
-setUI(false);
-</script>
+        log("Discovering primary services...");
+        const services = await server.getPrimaryServices();
+        log(`Found ${services.length} service(s): ${services.map(s => s.uuid).join(", ")}`);
+
+        const targetService = services.find(s => s.uuid.includes("ffe0")) || services[0];
+        if (!targetService) {
+          log("ERROR: No GATT services exposed.");
+          return;
+        }
+        log(`Using service: ${targetService.uuid}`);
+
+        const chars = await targetService.getCharacteristics();
+        log(`Found ${chars.length} characteristic(s): ${chars.map(c => c.uuid).join(", ")}`);
+
+        writeChar = chars.find(c => c.uuid.includes("ffe1")) || chars[0];
+        if (!writeChar) {
+          log("ERROR: No characteristic found.");
+          return;
+        }
+        log(`Using characteristic: ${writeChar.uuid} (write=${writeChar.properties.write}, writeWithoutResponse=${writeChar.properties.writeWithoutResponse})`);
+
+        cfgBtn.disabled = false;
+        await sendConfig();
+      } catch (err) {
+        log(`ERROR: ${err.name || "Error"} - ${err.message || err}`);
+      }
+    });
+
+    cfgBtn.addEventListener("click", sendConfig);
+  </script>
 </body>
 </html>
