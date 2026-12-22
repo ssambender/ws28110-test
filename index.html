@@ -84,8 +84,13 @@
       try {
         log("Requesting BLE device (acceptAllDevices: true)...");
         const device = await navigator.bluetooth.requestDevice({
-          acceptAllDevices: true,
-          optionalServices: [SERVICE_UUID, "0000ffe0-0000-1000-8000-00805f9b34fb"]
+            filters: [{ namePrefix: "SP110E" }],
+            optionalServices: [
+                0xffb0,
+                "0000ffb0-0000-1000-8000-00805f9b34fb",
+                0xffe0,
+                "0000ffe0-0000-1000-8000-00805f9b34fb",
+            ],
         });
 
         log(`Selected device: name="${device.name || "(unnamed)"}", id="${device.id}"`);
